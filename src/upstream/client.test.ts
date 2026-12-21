@@ -145,6 +145,40 @@ describe('callUpstream', () => {
     }
   });
 
+  it('keeps aborting the fetch signal when the client disconnects after the headers arrive', async () => {
+    const originalFetch = global.fetch;
+    const controller = new AbortController();
+    let capturedSignal: AbortSignal | undefined;
+
+    try {
+      const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        capturedSignal = init?.signal ?? undefined;
+        // headers arrive; the body is still to be streamed (a pending SSE response)
+        return new Response('', { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      });
+      global.fetch = fetchMock as typeof fetch;
+
+      const response = await callUpstream(
+        'https://example.test/v1/chat/completions',
+        { 'content-type': 'application/json' },
+        { model: 'test-model', messages: [{ role: 'user', content: 'hi' }] },
+        0,
+        controller.signal
+      );
+
+      expect(response.status).toBe(200);
+      expect(capturedSignal?.aborted).toBe(false);
+
+      // the client disconnects while the response body is still pending: the fetch signal must abort, so the
+      // upstream connection closes (before, the listener was removed as soon as fetch resolved)
+      controller.abort(new Error('client disconnected'));
+
+      expect(capturedSignal?.aborted).toBe(true);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
   it('leaves upstream timeout disabled when timeoutMs is zero', async () => {
     vi.useFakeTimers();
     const originalFetch = global.fetch;

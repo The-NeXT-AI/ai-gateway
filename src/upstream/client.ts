@@ -174,6 +174,7 @@ export async function callUpstream(
         }, timeoutMs)
       : undefined;
 
+  let keepAbortLink = false;
   try {
     for (let attempt = 1; attempt <= retry.maxAttempts; attempt += 1) {
       if (timedOut) {
@@ -251,6 +252,10 @@ export async function callUpstream(
           continue;
         }
 
+        // The abort link stays on the client signal after the headers arrive: the response body is streamed
+        // afterwards, and a client that disconnects then must still abort this fetch's signal so its connection
+        // closes (a conversion relay that waits on a body with no data yet never returns to its own cleanup).
+        keepAbortLink = true;
         return response;
       } catch (error) {
         lastError = error;
@@ -303,7 +308,10 @@ export async function callUpstream(
 
         await delay(resolveRetryDelayMs(retry, attempt), signal);
       } finally {
-        signal?.removeEventListener('abort', onAbort);
+        if (!keepAbortLink) {
+          signal?.removeEventListener('abort', onAbort);
+        }
+        keepAbortLink = false;
         if (activeController === controller) {
           activeController = undefined;
         }

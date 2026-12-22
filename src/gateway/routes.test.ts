@@ -4824,6 +4824,73 @@ describe('gateway routes protocol conversion', () => {
     }
   });
 
+  it('does not tee the streaming response when no billing or raw trace capture is configured', async () => {
+    const upstreamFrames = [
+      'data: {"id":"chatcmpl_tee_1","object":"chat.completion.chunk","model":"glm-5","choices":[{"index":0,"delta":{"role":"assistant"}}]}\n\n',
+      'data: {"id":"chatcmpl_tee_1","object":"chat.completion.chunk","model":"glm-5","choices":[{"index":0,"delta":{"content":"hello"}}]}\n\n',
+      'data: {"id":"chatcmpl_tee_1","object":"chat.completion.chunk","model":"glm-5","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}\n\n',
+      'data: [DONE]\n\n'
+    ];
+    const fetchMock = vi.fn(async () => createSseResponse(upstreamFrames));
+    vi.stubGlobal('fetch', fetchMock as typeof fetch);
+    const cloneSpy = vi.spyOn(Response.prototype, 'clone');
+
+    const app = Fastify({ logger: false });
+    registerGatewayRoutes(
+      app,
+      createConfig([
+        createProviderConfig('chat-main', 'openai_chat_completions', ['glm-5']),
+        createProviderConfig('anthropic-main', 'anthropic_messages', ['glm-5'])
+      ]),
+      createGatewayRuntime()
+    );
+    await app.ready();
+
+    try {
+      // converted stream (/v1/messages -> openai chat)
+      const converted = await app.inject({
+        method: 'POST',
+        url: '/v1/messages',
+        headers: {
+          'content-type': 'application/json',
+          'anthropic-version': '2023-06-01',
+          'x-target-provider': 'chat-main'
+        },
+        payload: {
+          model: 'glm-5',
+          max_tokens: 16,
+          stream: true,
+          messages: [{ role: 'user', content: 'hello' }]
+        }
+      });
+
+      expect(converted.statusCode).toBe(200);
+      expect(converted.body).toContain('"type":"content_block_delta"');
+
+      // pass-through stream (/v1/messages -> anthropic messages)
+      const passthrough = await app.inject({
+        method: 'POST',
+        url: '/v1/messages',
+        headers: {
+          'content-type': 'application/json',
+          'anthropic-version': '2023-06-01',
+          'x-target-provider': 'anthropic-main'
+        },
+        payload: {
+          model: 'glm-5',
+          max_tokens: 16,
+          stream: true,
+          messages: [{ role: 'user', content: 'hello' }]
+        }
+      });
+
+      expect(passthrough.statusCode).toBe(200);
+      expect(cloneSpy).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+
   it('terminates response-native passthrough SSE error streams for Codex clients', async () => {
     const upstreamFrames = [
       'event: response.created\n' +

@@ -1132,7 +1132,7 @@ export async function handleGatewayRequest(
           currentAttemptSequence,
           targetAdapter,
           upstreamRequest,
-          passthroughStreamResponse.clone(),
+          passthroughStreamResponse,
           passthroughModel,
           targetProviderConfig,
           rawTraceStreamResponse,
@@ -1464,7 +1464,7 @@ export async function handleGatewayRequest(
           currentAttemptSequence,
           targetAdapter,
           upstreamRequest,
-          transformedStreamResponse.clone(),
+          transformedStreamResponse,
           model,
           targetProviderConfig,
           rawTraceStreamResponse,
@@ -2966,7 +2966,7 @@ async function handleVirtualModelRequest(
           lastAttemptSequence,
           targetAdapter,
           upstreamRequest,
-          upstreamResponse.clone(),
+          upstreamResponse,
           model,
           targetProviderConfig,
           rawTraceStreamResponse,
@@ -7378,6 +7378,10 @@ async function tryPublishStreamingBillingEventFromUpstreamResponse(
     return;
   }
 
+  // The stream is relayed to the client from the original response, so the copy read here has to be
+  // cloned from it. Clone only once a capture is actually configured: a Response.clone() tees the body,
+  // and an unconsumed branch buffers the whole stream and keeps the upstream connection open.
+  const captureResponse = upstreamResponse.clone();
   const rawStreamCapturePromise = collectRawTraceResponseStreamSafe(
     request,
     config,
@@ -7389,7 +7393,7 @@ async function tryPublishStreamingBillingEventFromUpstreamResponse(
     upstreamPayload = await collectBillingPayloadFromUpstreamResponse(
       targetProvider,
       targetProviderConfig,
-      upstreamResponse,
+      captureResponse,
       clientAbortSignal
     );
   } catch (error) {

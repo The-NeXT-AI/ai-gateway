@@ -51,8 +51,9 @@ async function build() {
         outfile: 'dist/plugins/sdk.js',
       }),
     ]);
-    execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', [
-      'tsc',
+    // Node refuses to spawn `.cmd` shims such as npx.cmd without a shell, so run tsc directly.
+    execFileSync(process.execPath, [
+      require.resolve('typescript/bin/tsc'),
       '-p',
       'tsconfig.build.json',
       '--emitDeclarationOnly'

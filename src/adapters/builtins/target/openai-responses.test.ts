@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { formatAnthropicMessagesResponse } from '../source/formatters';
+import {
+  formatAnthropicMessagesResponse,
+  formatOpenAIChatCompletionsResponse
+} from '../source/formatters';
 import {
   parseAnthropicMessagesRequest,
   parseOpenAIChatCompletionsRequest,
@@ -9,6 +12,21 @@ import {
   buildOpenAIResponsesBodyFromStandardRequest,
   openAIResponsesTargetAdapter
 } from './openai-responses';
+
+const messageItem = {
+  type: 'message',
+  role: 'assistant',
+  status: 'completed',
+  content: [{ type: 'output_text', text: 'Checking the order.' }]
+};
+const functionCallItem = {
+  type: 'function_call',
+  id: 'fc_1',
+  call_id: 'call_1',
+  name: 'get_order',
+  arguments: '{"id":"ORD-1042"}',
+  status: 'completed'
+};
 
 describe('openAIResponsesTargetAdapter', () => {
   it('serializes standard input_image content for chat-completions and responses targets', () => {
@@ -384,6 +402,32 @@ describe('openAIResponsesTargetAdapter', () => {
       web_search_requests: 2,
       web_fetch_requests: 1
     });
+  });
+
+  it.each([
+    ['function call', [functionCallItem], 'completed', 'tool_use', 'tool_calls'],
+    ['text and function call', [messageItem, functionCallItem], 'completed', 'tool_use', 'tool_calls'],
+    ['text only', [messageItem], 'completed', 'end_turn', 'stop'],
+    ['truncated function call', [functionCallItem], 'incomplete', 'max_tokens', 'length']
+  ])('reports the finish reason of a buffered Responses %s', (_name, output, status, anthropic, chat) => {
+    const parsed = openAIResponsesTargetAdapter.toStandardResponse({
+      id: 'resp_finish_reason',
+      object: 'response',
+      model: 'gpt-5.1',
+      status,
+      ...(status === 'incomplete' ? { incomplete_details: { reason: 'max_output_tokens' } } : {}),
+      output
+    });
+
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+
+    expect(formatAnthropicMessagesResponse(parsed.value).stop_reason).toBe(anthropic);
+    expect(formatOpenAIChatCompletionsResponse(parsed.value).choices).toMatchObject([
+      { finish_reason: chat }
+    ]);
   });
 
   it('parses GPT-5.6 cache write counters from OpenAI usage details', () => {

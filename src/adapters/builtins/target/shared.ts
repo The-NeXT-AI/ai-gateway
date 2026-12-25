@@ -342,7 +342,8 @@ export function parseOpenAIToStandardResponse(payload: unknown): Result<Standard
     finishReason: responseIncomplete
       ? asString(isObject(payload.incomplete_details) ? payload.incomplete_details.reason : undefined) ||
         'max_tokens'
-      : extractOpenAIFinishReason(payload.choices),
+      : // Responses payloads have no `choices`, so their tool calls are the only finish signal.
+        extractOpenAIFinishReason(payload.choices) ?? (toolCalls.length > 0 ? 'tool_use' : undefined),
     status: responseIncomplete ? 'incomplete' : 'completed'
   }));
 }

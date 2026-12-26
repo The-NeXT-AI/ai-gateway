@@ -3747,6 +3747,90 @@ describe('openAIResponsesTargetAdapter', () => {
       }
     ]);
   });
+
+  it.each([
+    { content: 'migration failed', is_error: true, expected: '[tool error] migration failed' },
+    { content: '', is_error: true, expected: '[tool error]' },
+    { content: 'deployed', is_error: false, expected: 'deployed' },
+    { content: 'deployed', is_error: undefined, expected: 'deployed' }
+  ])('marks failed tool results for both OpenAI formats: %o', ({ content, is_error, expected }) => {
+    const parsed = parseAnthropicMessagesRequest({
+      model: 'target-model',
+      max_tokens: 128,
+      messages: [
+        {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_1', name: 'deploy', input: { env: 'prod' } }]
+        },
+        {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content, is_error }]
+        }
+      ]
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+
+    const bodyFor = (type: string) => {
+      const built = openAIResponsesTargetAdapter.buildRequestFromStandard({
+        request: { headers: {} } as never,
+        standardRequest: parsed.value,
+        targetProviderConfig: { type } as never,
+        config: { openaiApiKey: 'sk-test', openaiBaseUrl: 'https://mock.local/v1' } as never
+      });
+      return built.ok ? (built.value.body as Record<string, unknown>) : undefined;
+    };
+
+    expect(bodyFor('openai_chat_completions')?.messages).toContainEqual({
+      role: 'tool',
+      tool_call_id: 'toolu_1',
+      content: expected
+    });
+    expect(bodyFor('openai_responses')?.input).toContainEqual({
+      type: 'function_call_output',
+      call_id: 'toolu_1',
+      output: expected
+    });
+  });
+
+  it('marks a failed web search result without changing the search action', () => {
+    const body = buildOpenAIResponsesBodyFromStandardRequest({
+      model: 'target-model',
+      input: [
+        {
+          type: 'message',
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'search_1',
+              content: '{"query":"weather"}',
+              is_error: true,
+              result_format: 'web_search'
+            }
+          ]
+        }
+      ]
+    });
+
+    expect(body.input).toEqual([
+      {
+        type: 'web_search_call',
+        id: 'search_1',
+        status: 'completed',
+        action: { type: 'search', query: 'weather', queries: ['weather'] }
+      },
+      {
+        type: 'message',
+        role: 'user',
+        content: [
+          { type: 'input_text', text: '[tool error] web_search result:\n{"query":"weather"}' }
+        ]
+      }
+    ]);
+  });
 });
 
 function buildAnthropicOpenAITargetBody(

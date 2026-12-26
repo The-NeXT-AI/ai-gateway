@@ -22,6 +22,7 @@ import {
   isOpenAIWebSearchTool,
   mapStandardToolNameToTargetName,
   mapToolChoiceFunctionName,
+  markToolErrorInResultContent,
   readToolChoiceFunctionName,
   serializeStandardToolSearchOutput,
   splitNamespacedToolCallName
@@ -445,14 +446,16 @@ function standardInputToOpenAIChatMessages(
       messages.push({
         role: 'tool',
         tool_call_id: toolResult.tool_call_id,
-        content:
+        content: markToolErrorInResultContent(
           toolResult.result_format === 'web_search'
             ? formatWebSearchResultText(toolResult.content)
             : appendToolReferencesToResultContent(
                 toolResult.content,
                 toolResult.tool_references,
                 tools
-              )
+              ),
+          toolResult.is_error
+        )
       });
     }
     const contentParts = buildOrderedUserChatContentParts(message.content);
@@ -642,7 +645,10 @@ function standardInputToOpenAIResponsesInput(
           content: [
             {
               type: 'input_text',
-              text: formatWebSearchResultText(toolResult.content)
+              text: markToolErrorInResultContent(
+                formatWebSearchResultText(toolResult.content),
+                toolResult.is_error
+              )
             }
           ]
         });
@@ -652,10 +658,13 @@ function standardInputToOpenAIResponsesInput(
       items.push({
         type: 'function_call_output',
         call_id: toolResult.tool_call_id,
-        output: appendToolReferencesToResultContent(
-          toolResult.content,
-          toolResult.tool_references,
-          tools
+        output: markToolErrorInResultContent(
+          appendToolReferencesToResultContent(
+            toolResult.content,
+            toolResult.tool_references,
+            tools
+          ),
+          toolResult.is_error
         )
       });
     }

@@ -23,6 +23,7 @@ import {
   isOpenAIWebSearchTool,
   mapStandardToolNameToTargetName,
   mapToolChoiceFunctionName,
+  markToolErrorInResultContent,
   serializeStandardToolSearchOutput
 } from './tools';
 
@@ -332,6 +333,7 @@ function standardInputToGeminiInteractionsInput(
           type: 'function_result',
           call_id: item.tool_use_id,
           name,
+          ...(item.is_error === undefined ? {} : { is_error: item.is_error }),
           result: [
             {
               type: 'text',
@@ -670,17 +672,14 @@ function standardContentToGeminiParts(
 
     if (item.result_format === 'web_search') {
       parts.push({
-        text: `web_search result:\n${item.content}`
+        text: markToolErrorInResultContent(`web_search result:\n${item.content}`, item.is_error)
       });
       continue;
     }
 
-    const response: Record<string, unknown> = {
-      content: appendToolReferencesToResultContent(item.content, item.tool_references, tools)
-    };
-    if (item.is_error !== undefined) {
-      response.is_error = item.is_error;
-    }
+    const output = appendToolReferencesToResultContent(item.content, item.tool_references, tools);
+    // Gemini documents the "error" key as the way to report a failed call to the model.
+    const response = item.is_error === true ? { error: output } : { content: output };
 
     parts.push({
       functionResponse: {

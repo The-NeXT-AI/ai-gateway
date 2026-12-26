@@ -1741,4 +1741,57 @@ describe('geminiGenerateContentTargetAdapter', () => {
       }
     ]);
   });
+
+  it.each([
+    { is_error: true, response: { error: 'exit code 1' }, flag: { is_error: true } },
+    { is_error: false, response: { content: 'exit code 1' }, flag: { is_error: false } },
+    { is_error: undefined, response: { content: 'exit code 1' }, flag: {} }
+  ])('reports failed tool results in both Gemini formats: %o', ({ is_error, response, flag }) => {
+    const parsed = parseAnthropicMessagesRequest({
+      model: 'gemini-2.5-flash',
+      max_tokens: 128,
+      messages: [
+        {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_1', name: 'deploy', input: { env: 'prod' } }]
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: 'toolu_1', content: 'exit code 1', is_error }
+          ]
+        }
+      ]
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+
+    const bodyFor = (type: string) => {
+      const built = geminiGenerateContentTargetAdapter.buildRequestFromStandard({
+        request: { headers: {}, url: '/v1/messages' } as never,
+        standardRequest: parsed.value,
+        targetProviderConfig: { type } as never,
+        config: {
+          geminiApiKey: 'sk-test',
+          geminiBaseUrl: 'https://mock.local',
+          geminiApiVersion: 'v1beta'
+        } as never
+      });
+      return built.ok ? (built.value.body as Record<string, unknown>) : undefined;
+    };
+
+    expect(bodyFor('gemini_generate_content')?.contents).toContainEqual({
+      role: 'user',
+      parts: [{ functionResponse: { id: 'toolu_1', name: 'deploy', response } }]
+    });
+    expect(bodyFor('gemini_interactions')?.input).toContainEqual({
+      type: 'function_result',
+      call_id: 'toolu_1',
+      name: 'deploy',
+      ...flag,
+      result: [{ type: 'text', text: 'exit code 1' }]
+    });
+  });
 });

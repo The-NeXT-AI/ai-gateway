@@ -55,6 +55,17 @@ export function appendToolReferencesToResultContent(
   return content ? `${content}\n${serializedReferences}` : serializedReferences;
 }
 
+/**
+ * Marks a failed tool result for protocols whose tool output has no error flag,
+ * so the model does not read the failure as a successful result.
+ */
+export function markToolErrorInResultContent(content: string, isError: boolean | undefined): string {
+  if (isError !== true) {
+    return content;
+  }
+  return content ? `[tool error] ${content}` : '[tool error]';
+}
+
 export function flattenStandardTools(tools: unknown[] | undefined): FlattenedStandardTool[] {
   if (!tools || tools.length === 0) {
     return [];
